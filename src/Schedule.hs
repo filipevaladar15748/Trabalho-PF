@@ -1,34 +1,34 @@
 module Schedule where
 
+import Data.List (find, tails)
+import Data.Maybe (isNothing, mapMaybe)
+
 import Model
 
 -- Participantes
 
 procurarParticipante :: Int -> [Participante] -> Maybe Participante
-procurarParticipante _ [] = Nothing
-procurarParticipante i (p : ps)
-  | pId p == i = Just p
-  | otherwise = procurarParticipante i ps
+procurarParticipante i = find ((== i) . pId)
 
 existeId :: Int -> [Participante] -> Bool
-existeId _ [] = False
-existeId i (p : ps)
-  | pId p == i = True
-  | otherwise = existeId i ps
+existeId i = any ((== i) . pId)
+
+primeiroRepetido :: [Int] -> Maybe Int
+primeiroRepetido [] = Nothing
+primeiroRepetido (x : xs)
+  | x `elem` xs = Just x
+  | otherwise = primeiroRepetido xs
 
 idsDistintos :: [Participante] -> Bool
-idsDistintos [] = True
-idsDistintos (p : ps) = not (existeId (pId p) ps) && idsDistintos ps
+idsDistintos = isNothing . primeiroRepetido . map pId
 
 -- Calendário
 
 contra :: Participante -> [Participante] -> [(Participante, Participante)]
-contra _ [] = []
-contra x (y : ys) = (x, y) : contra x ys
+contra x = map (\y -> (x, y))
 
 todosContraTodos :: [Participante] -> [(Participante, Participante)]
-todosContraTodos [] = []
-todosContraTodos (x : xs) = contra x xs ++ todosContraTodos xs
+todosContraTodos ps = concat (zipWith contra ps (drop 1 (tails ps)))
 
 numeroPartidas :: Int -> Int
 numeroPartidas n
@@ -38,43 +38,39 @@ numeroPartidas n
 -- Partidas
 
 criarPartidas :: [(Participante, Participante)] -> [Partida r]
-criarPartidas [] = []
-criarPartidas ((a, b) : ps) = Partida a b Nothing : criarPartidas ps
+criarPartidas = map (\(a, b) -> Partida a b Nothing)
 
 partidaJogada :: Partida r -> Bool
 partidaJogada (Partida _ _ Nothing) = False
 partidaJogada _ = True
 
 contarJogadas :: [Partida r] -> Int
-contarJogadas [] = 0
-contarJogadas (p : ps)
-  | partidaJogada p = 1 + contarJogadas ps
-  | otherwise = contarJogadas ps
+contarJogadas = length . filter partidaJogada
 
 contarPorJogar :: [Partida r] -> Int
-contarPorJogar [] = 0
-contarPorJogar (p : ps)
-  | partidaJogada p = contarPorJogar ps
-  | otherwise = 1 + contarPorJogar ps
+contarPorJogar = length . filter (not . partidaJogada)
 
 envolve :: Int -> Partida r -> Bool
 envolve i p = pId (casa p) == i || pId (fora p) == i
 
 jogosDe :: Int -> [Partida r] -> [Partida r]
-jogosDe _ [] = []
-jogosDe i (p : ps)
-  | envolve i p = p : jogosDe i ps
-  | otherwise = jogosDe i ps
+jogosDe i = filter (envolve i)
 
--- Só aceita o resultado se a partida (casa a, fora b) existir e ainda não tiver sido jogada.
-registarResultado :: Int -> Int -> r -> [Partida r] -> Maybe [Partida r]
-registarResultado _ _ _ [] = Nothing
-registarResultado a b r (p : ps)
-  | pId (casa p) == a && pId (fora p) == b && not (partidaJogada p) =
-      Just (p { resultado = Just r } : ps)
-  | otherwise = case registarResultado a b r ps of
-      Nothing -> Nothing
-      Just resto -> Just (p : resto)
+confronto :: Int -> Int -> Partida r -> Bool
+confronto a b p = pId (casa p) == a && pId (fora p) == b
+
+atualizar :: Int -> Int -> r -> Partida r -> Partida r
+atualizar a b r p
+  | confronto a b p = p { resultado = Just r }
+  | otherwise = p
+
+-- Só aceita o resultado se existir a partida da casa a contra o de fora b e ainda não tiver sido jogada.
+registarResultado :: Int -> Int -> r -> [Partida r] -> Either Erro [Partida r]
+registarResultado a b r ps = case find (confronto a b) ps of
+  Nothing -> Left (PartidaInexistente a b)
+  Just p
+    | partidaJogada p -> Left (PartidaJaJogada a b)
+    | otherwise -> Right (map (atualizar a b r) ps)
 
 -- Torneio
 
@@ -99,16 +95,40 @@ confrontosIniciais Liga ps = todosContraTodos ps
 confrontosIniciais Eliminatorias ps = emparelhar ps
 
 -- Recusa número inválido de participantes e identificadores repetidos.
-novoTorneio :: Formato -> Regras r -> [Participante] -> Maybe (Torneio r)
+novoTorneio :: Formato -> Regras r -> [Participante] -> Either Erro (Torneio r)
 novoTorneio f rs ps
-  | not (numeroValido f (length ps)) = Nothing
-  | not (idsDistintos ps) = Nothing
-  | otherwise = Just (Torneio ps (criarPartidas (confrontosIniciais f ps)) f rs)
+  | not (numeroValido f (length ps)) = Left (NumeroInvalido f (length ps))
+  | otherwise = case primeiroRepetido (map pId ps) of
+      Just i -> Left (IdRepetido i)
+      Nothing -> Right (Torneio ps (criarPartidas (confrontosIniciais f ps)) f rs)
 
-registarNoTorneio :: Int -> Int -> r -> Torneio r -> Maybe (Torneio r)
-registarNoTorneio a b r t = case registarResultado a b r (partidas t) of
-  Nothing -> Nothing
-  Just novas -> Just (t { partidas = novas })
+participanteExiste :: Int -> [Participante] -> Either Erro Participante
+participanteExiste i = maybe (Left (ParticipanteInexistente i)) Right . procurarParticipante i
+
+exigirVencedor :: Torneio r -> Int -> Int -> r -> Either Erro ()
+exigirVencedor t a b r
+  | formato t == Eliminatorias && saldo (regras t) r == 0 = Left (EmpateEmEliminatoria a b)
+  | otherwise = Right ()
+
+registarNoTorneio :: Int -> Int -> r -> Torneio r -> Either Erro (Torneio r)
+registarNoTorneio a b r t
+  | a == b = Left (MesmoParticipante a)
+  | otherwise = do
+      _ <- participanteExiste a (participantes t)
+      _ <- participanteExiste b (participantes t)
+      valido <- validar (regras t) r
+      _ <- exigirVencedor t a b valido
+      novas <- registarResultado a b valido (partidas t)
+      Right (t { partidas = novas })
+
+vencedor :: Regras r -> Partida r -> Maybe Participante
+vencedor rs (Partida c f (Just r))
+  | saldo rs r > 0 = Just c
+  | saldo rs r < 0 = Just f
+vencedor _ _ = Nothing
+
+vencedores :: Regras r -> [Partida r] -> [Participante]
+vencedores rs = mapMaybe (vencedor rs)
 
 -- Eliminatórias
 
@@ -121,14 +141,15 @@ construirBracket ps = case (construirBracket esq, construirBracket dir) of
   where
     (esq, dir) = splitAt (length ps `div` 2) ps
 
+foldBracket :: (Participante -> a) -> (a -> a -> a) -> Bracket -> a
+foldBracket f _ (Folha p) = f p
+foldBracket f g (Jogo e d) = g (foldBracket f g e) (foldBracket f g d)
+
 participantesBracket :: Bracket -> [Participante]
-participantesBracket (Folha p) = [p]
-participantesBracket (Jogo e d) = participantesBracket e ++ participantesBracket d
+participantesBracket = foldBracket (: []) (++)
 
 jogosBracket :: Bracket -> Int
-jogosBracket (Folha _) = 0
-jogosBracket (Jogo e d) = 1 + jogosBracket e + jogosBracket d
+jogosBracket = foldBracket (const 0) (\a b -> 1 + a + b)
 
 rondasBracket :: Bracket -> Int
-rondasBracket (Folha _) = 0
-rondasBracket (Jogo e d) = 1 + max (rondasBracket e) (rondasBracket d)
+rondasBracket = foldBracket (const 0) (\a b -> 1 + max a b)

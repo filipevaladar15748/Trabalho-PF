@@ -31,16 +31,29 @@ data Classificacao = Classificacao
   } deriving (Eq, Show)
 
 -- O que é específico de cada jogo.
---   pontuar:   pontos (casa, fora) que um resultado dá
---   saldo:     diferença do ponto de vista da casa (> 0 ganhou, < 0 perdeu, 0 empate)
+--   pontuar:   pontos da casa e de fora que um resultado dá
+--   saldo:     diferença do ponto de vista da casa, positiva se ganhou e negativa se perdeu
 --   desempate: ordem entre duas linhas da classificação
+--   validar:   recusa resultados inválidos do jogo
 data Regras r = Regras
   { pontuar :: r -> (Int, Int)
   , saldo :: r -> Int
   , desempate :: Classificacao -> Classificacao -> Ordering
+  , validar :: r -> Either Erro r
   }
 
 data Formato = Liga | Eliminatorias
+  deriving (Eq, Show)
+
+data Erro
+  = ParticipanteInexistente Int
+  | MesmoParticipante Int
+  | PartidaInexistente Int Int
+  | PartidaJaJogada Int Int
+  | IdRepetido Int
+  | NumeroInvalido Formato Int
+  | GolosNegativos Int Int
+  | EmpateEmEliminatoria Int Int
   deriving (Eq, Show)
 
 -- Árvore de eliminatórias: cada jogo junta o vencedor de duas sub-árvores.

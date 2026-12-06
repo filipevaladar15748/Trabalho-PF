@@ -3,11 +3,12 @@ module DadosExemplo where
 import Model
 import Standings
 
-ana, bruno, carla, diogo :: Participante
+ana, bruno, carla, diogo, eva :: Participante
 ana = Participante 1 "Ana"
 bruno = Participante 2 "Bruno"
 carla = Participante 3 "Carla"
 diogo = Participante 4 "Diogo"
+eva = Participante 5 "Eva"
 
 participantesExemplo :: [Participante]
 participantesExemplo = [ana, bruno, carla, diogo]
@@ -34,10 +35,16 @@ partidasGolos =
   ]
 
 regrasPadrao :: Regras Resultado
-regrasPadrao = Regras (pontosVVE 3 1) saldoVVE desempatePadrao
+regrasPadrao = Regras (pontosVVE 3 1) saldoVVE desempatePadrao Right
 
 regrasAlternativas :: Regras Resultado
-regrasAlternativas = Regras (pontosVVE 2 1) saldoVVE desempatePadrao
+regrasAlternativas = Regras (pontosVVE 2 1) saldoVVE desempatePadrao Right
 
 regrasGolos :: Regras Golos
-regrasGolos = Regras (pontosGolos 3 1) saldoGolos desempatePadrao
+regrasGolos = Regras (pontosGolos 3 1) saldoGolos desempatePadrao validarGolos
+
+regrasGolosDif :: Regras Golos
+regrasGolosDif = Regras (pontosGolos 1 1) saldoGolos desempatePadrao validarGolos
+
+regrasGolosVit :: Regras Golos
+regrasGolosVit = Regras (pontosGolos 1 1) saldoGolos desempatePorVitorias validarGolos
