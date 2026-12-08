@@ -4,54 +4,15 @@ import System.IO (hSetEncoding, stdout, utf8)
 
 import DadosExemplo
 import Model
+import Report
 import Schedule
 import Standings
 
 titulo :: String -> IO ()
-titulo t = do
-  putStrLn ""
-  putStrLn ("== " ++ t ++ " ==")
+titulo t = putStrLn "" >> putStrLn (cabecalho t)
 
-textoResultado :: Maybe Resultado -> String
-textoResultado Nothing = "por jogar"
-textoResultado (Just VenceCasa) = "vence a casa"
-textoResultado (Just VenceFora) = "vence o de fora"
-textoResultado (Just Empate) = "empate"
-
-textoGolos :: Maybe Golos -> String
-textoGolos Nothing = "por jogar"
-textoGolos (Just (Golos a b)) = show a ++ "-" ++ show b
-
-linhaPartida :: (Maybe r -> String) -> Partida r -> String
-linhaPartida mostrar p = pNome (casa p) ++ " vs " ++ pNome (fora p) ++ ": " ++ mostrar (resultado p)
-
-linhaConfronto :: (Participante, Participante) -> String
-linhaConfronto (a, b) = pNome a ++ " vs " ++ pNome b
-
-linhaContagem :: [Partida r] -> String
-linhaContagem ps = "Jogadas: " ++ show (contarJogadas ps) ++ ", por jogar: " ++ show (contarPorJogar ps)
-
-textoRegisto :: Maybe [Partida r] -> String
-textoRegisto Nothing = "recusado"
-textoRegisto (Just ps) = "aceite (" ++ show (contarJogadas ps) ++ " jogadas)"
-
-linhaClassificacao :: Classificacao -> String
-linhaClassificacao c =
-  pNome (participante c) ++ ": " ++ show (pontos c) ++ " pts, "
-    ++ show (jogos c) ++ "J " ++ show (vitorias c) ++ "V "
-    ++ show (empates c) ++ "E " ++ show (derrotas c) ++ "D, dif "
-    ++ show (diferenca c)
-
-descreverTorneio :: Maybe (Torneio r) -> String
-descreverTorneio Nothing = "recusado"
-descreverTorneio (Just t) =
-  show (formato t) ++ " com " ++ show (length (participantes t)) ++ " participantes e "
-    ++ show (contarPorJogar (partidas t)) ++ " partidas por jogar"
-
-desenharBracket :: Int -> Bracket -> [String]
-desenharBracket n (Folha p) = [replicate (2 * n) ' ' ++ pNome p]
-desenharBracket n (Jogo e d) =
-  (replicate (2 * n) ' ' ++ "jogo") : desenharBracket (n + 1) e ++ desenharBracket (n + 1) d
+tabelaTexto :: Regras r -> [Participante] -> [Partida r] -> [String]
+tabelaTexto rs ps = map linhaClassificacao . tabela rs ps
 
 main :: IO ()
 main = do
@@ -71,22 +32,53 @@ main = do
   titulo "Registo de resultados"
   putStrLn ("Bruno vs Diogo, empate: " ++ textoRegisto (registarResultado 2 4 Empate partidasExemplo))
   putStrLn ("Ana vs Bruno outra vez: " ++ textoRegisto (registarResultado 1 2 VenceFora partidasExemplo))
+  putStrLn ("Ana vs Eva: " ++ textoRegisto (registarResultado 1 5 Empate partidasExemplo))
   putStrLn ("Bruno vs Diogo, 1-2: " ++ textoRegisto (registarResultado 2 4 (Golos 1 2) partidasGolos))
 
   titulo "Classificacao com 3 pontos por vitoria"
-  mapM_ (putStrLn . linhaClassificacao) (tabela regrasPadrao participantesExemplo partidasExemplo)
+  mapM_ putStrLn (tabelaTexto regrasPadrao participantesExemplo partidasExemplo)
 
   titulo "Classificacao com 2 pontos por vitoria"
-  mapM_ (putStrLn . linhaClassificacao) (tabela regrasAlternativas participantesExemplo partidasExemplo)
+  mapM_ putStrLn (tabelaTexto regrasAlternativas participantesExemplo partidasExemplo)
 
   titulo "Classificacao com golos"
-  mapM_ (putStrLn . linhaClassificacao) (tabela regrasGolos participantesExemplo partidasGolos)
+  mapM_ putStrLn (tabelaTexto regrasGolos participantesExemplo partidasGolos)
+
+  titulo "Pontos iguais, desempate pela diferenca"
+  mapM_ putStrLn (tabelaTexto regrasGolosDif participantesExemplo partidasGolos)
+
+  titulo "Pontos iguais, desempate pelas vitorias"
+  mapM_ putStrLn (tabelaTexto regrasGolosVit participantesExemplo partidasGolos)
+
+  titulo "Estatisticas"
+  putStrLn (textoLider (lider regrasPadrao participantesExemplo partidasExemplo))
+  putStrLn (textoLider (lider regrasPadrao participantesExemplo []))
+  putStrLn ("Sem jogos: " ++ textoNomes (semJogos (classificacoes regrasPadrao (participantesExemplo ++ [eva]) partidasExemplo)))
+  putStrLn ("Total de pontos: " ++ show (totalPontos (classificacoes regrasPadrao participantesExemplo partidasExemplo)))
 
   titulo "Criacao de torneios"
-  putStrLn ("Liga com 4: " ++ descreverTorneio (novoTorneio Liga regrasPadrao participantesExemplo))
-  putStrLn ("Liga com id repetido: " ++ descreverTorneio (novoTorneio Liga regrasPadrao [ana, bruno, Participante 1 "Outra"]))
-  putStrLn ("Eliminatorias com 4: " ++ descreverTorneio (novoTorneio Eliminatorias regrasGolos participantesExemplo))
-  putStrLn ("Eliminatorias com 3: " ++ descreverTorneio (novoTorneio Eliminatorias regrasGolos [ana, bruno, carla]))
+  let liga = novoTorneio Liga regrasPadrao participantesExemplo
+      ligaGolos = novoTorneio Liga regrasGolos participantesExemplo
+  putStrLn ("Liga com 4: " ++ textoTorneio liga)
+  putStrLn ("Liga com id repetido: " ++ textoTorneio (novoTorneio Liga regrasPadrao [ana, bruno, Participante 1 "Outra"]))
+  putStrLn ("Liga com 1: " ++ textoTorneio (novoTorneio Liga regrasPadrao [ana]))
+  putStrLn ("Eliminatorias com 4: " ++ textoTorneio (novoTorneio Eliminatorias regrasGolos participantesExemplo))
+  putStrLn ("Eliminatorias com 3: " ++ textoTorneio (novoTorneio Eliminatorias regrasGolos [ana, bruno, carla]))
+
+  titulo "Registo no torneio"
+  putStrLn ("Ana vs Bruno, vence a casa: " ++ textoTorneio (liga >>= registarNoTorneio 1 2 VenceCasa))
+  putStrLn ("Ana vs Bruno duas vezes: " ++ textoTorneio (liga >>= registarNoTorneio 1 2 VenceCasa >>= registarNoTorneio 1 2 Empate))
+  putStrLn ("Ana contra Ana: " ++ textoTorneio (liga >>= registarNoTorneio 1 1 Empate))
+  putStrLn ("Participante 9: " ++ textoTorneio (liga >>= registarNoTorneio 1 9 Empate))
+  putStrLn ("Golos 3-1: " ++ textoTorneio (ligaGolos >>= registarNoTorneio 1 2 (Golos 3 1)))
+  putStrLn ("Golos negativos: " ++ textoTorneio (ligaGolos >>= registarNoTorneio 1 2 (Golos (-1) 0)))
+
+  titulo "Eliminatorias"
+  let eliminatorias = novoTorneio Eliminatorias regrasGolos participantesExemplo
+      primeiraRonda = eliminatorias >>= registarNoTorneio 1 2 (Golos 2 1) >>= registarNoTorneio 3 4 (Golos 0 1)
+  putStrLn ("Empate 1-1: " ++ textoTorneio (eliminatorias >>= registarNoTorneio 1 2 (Golos 1 1)))
+  putStrLn ("Ana vs Bruno 2-1 e Carla vs Diogo 0-1: " ++ textoTorneio primeiraRonda)
+  putStrLn ("Vencedores: " ++ textoVencedores (fmap (\t -> vencedores (regras t) (partidas t)) primeiraRonda))
 
   titulo "Arvore de eliminatorias"
   case construirBracket participantesExemplo of
